@@ -617,29 +617,29 @@ trait EventBookingInsertion
 
     private function getAvailabilityText(object $element): string
     {
+        if (empty($element->event_capacity)) return '';
+
         // Group members have group_id > 0 and are already counted in their group's number_registrants
-        // Published: 1 = confirmed (0 also holds a place when paying offline), 3 = waiting list
-        $counts = acym_loadObject(
-            'SELECT SUM(IF(published = 1 OR (published = 0 AND payment_method LIKE "os_offline%"), number_registrants, 0)) AS registered,
-                    SUM(IF(published = 3, number_registrants, 0)) AS waiting
+        // Published: 1 = confirmed (0 also holds a place when paying offline)
+        $registered = acym_loadResult(
+            'SELECT SUM(number_registrants)
                 FROM `#__eb_registrants`
-                WHERE group_id = 0 AND event_id = '.intval($element->id)
+                WHERE group_id = 0
+                    AND (published = 1 OR (published = 0 AND payment_method LIKE "os_offline%"))
+                    AND event_id = '.intval($element->id)
         );
+        $registered = intval($registered) + intval($element->private_booking_count ?? 0);
 
-        $registered = intval($counts->registered ?? 0) + intval($element->private_booking_count ?? 0);
-        $messages = [];
+        if ($registered < $element->event_capacity) return '';
 
-        if (!empty($element->event_capacity) && $registered >= $element->event_capacity) {
-            $messages[] = 'This event is at capacity.';
-        }
+        $text = 'This event is at capacity.';
 
-        if (!empty($counts->waiting)) {
-            $messages[] = 'A waiting list has been started.';
-        }
+        // Event setting: 0 = no, 1 = yes, 2 = use the global setting
+        $waitingList = intval($element->activate_waiting_list ?? 2);
+        if ($waitingList === 2) $waitingList = intval($this->eventbookingconfig->activate_waitinglist_feature ?? 0);
+        if ($waitingList === 1) $text .= ' A waiting list is available.';
 
-        if (empty($messages)) return '';
-
-        return '<strong class="eb_availability">'.implode(' ', $messages).'</strong>';
+        return '<strong class="eb_availability" style="color:#ff0000;font-weight:bold;">'.$text.'</strong>';
     }
 
     private function getCustomFields($customFields, $selected): array
