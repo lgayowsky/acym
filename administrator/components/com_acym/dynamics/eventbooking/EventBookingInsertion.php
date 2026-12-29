@@ -30,6 +30,7 @@ trait EventBookingInsertion
             'link' => ['ACYM_LINK'],
             'picthtml' => ['ACYM_IMAGE'],
             'readmore' => ['ACYM_READ_MORE'],
+            'availability' => ['Availability status'],
             'individualregbutton' => [acym_translation('EB_REGISTER_INDIVIDUAL')],
             'groupregbutton' => [acym_translation('EB_REGISTER_GROUP')],
         ];
@@ -75,6 +76,7 @@ trait EventBookingInsertion
                     'cats' => ['EB_CATEGORIES', false],
                     'location' => ['ACYM_LOCATION', true],
                     'capacity' => ['EB_CAPACITY', false],
+                    'availability' => ['Availability status', true],
                     'regstart' => ['EB_REGISTRATION_START_DATE', false],
                     'cut' => ['EB_CUT_OFF_DATE', false],
                     'indiv' => ['EB_REGISTER_INDIVIDUAL', false],
@@ -567,6 +569,11 @@ trait EventBookingInsertion
             $customFields[] = [$varFields['{cut}'], acym_translation('EB_CUT_OFF_DATE')];
         }
 
+        $varFields['{availability}'] = $this->getAvailabilityText($element);
+        if (in_array('availability', $tag->display) && !empty($varFields['{availability}'])) {
+            $customFields[] = [$varFields['{availability}']];
+        }
+
         if (in_array('indiv', $tag->display)) {
             $reglink = $this->finalizeLink('index.php?option=com_eventbooking&task=register.individual_registration&event_id='.$tag->id.$menuId, $tag);
             if (!empty($element->registration_handle_url)) {
@@ -606,6 +613,33 @@ trait EventBookingInsertion
         $result = '<div class="acymailing_content">'.$this->pluginHelper->getStandardDisplay($format).'</div>';
 
         return $this->finalizeElementFormat($result, $tag, $varFields);
+    }
+
+    private function getAvailabilityText(object $element): string
+    {
+        // Group members have group_id > 0 and are already counted in their group's number_registrants
+        // Published: 1 = confirmed (0 also holds a place when paying offline), 3 = waiting list
+        $counts = acym_loadObject(
+            'SELECT SUM(IF(published = 1 OR (published = 0 AND payment_method LIKE "os_offline%"), number_registrants, 0)) AS registered,
+                    SUM(IF(published = 3, number_registrants, 0)) AS waiting
+                FROM `#__eb_registrants`
+                WHERE group_id = 0 AND event_id = '.intval($element->id)
+        );
+
+        $registered = intval($counts->registered ?? 0) + intval($element->private_booking_count ?? 0);
+        $messages = [];
+
+        if (!empty($element->event_capacity) && $registered >= $element->event_capacity) {
+            $messages[] = 'This event is at capacity.';
+        }
+
+        if (!empty($counts->waiting)) {
+            $messages[] = 'A waiting list has been started.';
+        }
+
+        if (empty($messages)) return '';
+
+        return '<strong class="eb_availability">'.implode(' ', $messages).'</strong>';
     }
 
     private function getCustomFields($customFields, $selected): array
